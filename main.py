@@ -33,6 +33,15 @@ from actions.code_helper       import code_helper
 from actions.dev_agent         import dev_agent
 from actions.web_search        import web_search as web_search_action
 from actions.computer_control  import computer_control
+from actions.app_registry      import get_app_registry
+from actions.linux_system      import (
+    list_running_apps,
+    focus_app,
+    close_app,
+    system_power,
+    system_control,
+    system_query,
+)
 from actions.game_updater      import game_updater
 
 
@@ -105,7 +114,7 @@ TOOL_DECLARATIONS = [
     {
         "name": "open_app",
         "description": (
-            "Opens any application on the Windows computer. "
+            "Opens any application on the CachyOS Linux computer using the local .desktop index. "
             "Use this whenever the user asks to open, launch, or start any app, "
             "website, or program. Always call this tool — never just say you opened it."
         ),
@@ -114,10 +123,79 @@ TOOL_DECLARATIONS = [
             "properties": {
                 "app_name": {
                     "type": "STRING",
-                    "description": "Exact name of the application (e.g. 'WhatsApp', 'Chrome', 'Spotify')"
+                    "description": "Name or alias of the application (e.g. 'VS Code', 'Brave', 'Spotify', 'Settings')"
                 }
             },
             "required": ["app_name"]
+        }
+    },
+    {
+        "name": "refresh_app_index",
+        "description": "Re-scans /usr/share/applications and ~/.local/share/applications to pick up newly installed apps.",
+        "parameters": {"type": "OBJECT", "properties": {}}
+    },
+    {
+        "name": "list_running_apps",
+        "description": "Lists currently open user application windows on Hyprland.",
+        "parameters": {"type": "OBJECT", "properties": {}}
+    },
+    {
+        "name": "focus_app",
+        "description": "Focuses/switches to a running application window on Hyprland.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "app_name": {"type": "STRING", "description": "App or window name to focus"}
+            },
+            "required": ["app_name"]
+        }
+    },
+    {
+        "name": "close_app",
+        "description": "Closes a running application gracefully (or force-kills with force=true).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "app_name": {"type": "STRING", "description": "App or window name to close"},
+                "force": {"type": "BOOLEAN", "description": "Set true to force-kill with SIGKILL"}
+            },
+            "required": ["app_name"]
+        }
+    },
+    {
+        "name": "system_power",
+        "description": "Controls system power & session: shutdown, reboot, suspend, hibernate, lock, logout. Destructive actions require confirm=true.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "shutdown | reboot | suspend | hibernate | lock | logout"},
+                "confirm": {"type": "BOOLEAN", "description": "Must be true for shutdown, reboot, or logout"}
+            },
+            "required": ["action"]
+        }
+    },
+    {
+        "name": "system_control",
+        "description": "Native CachyOS hardware/media/settings control: audio (wpctl), display/screenshot (brightnessctl/grim), wifi (nmcli), bluetooth (bluetoothctl), media (playerctl), clipboard (wl-copy/wl-paste), settings panels.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "category": {"type": "STRING", "description": "audio | display | wifi | bluetooth | media | clipboard | settings"},
+                "action": {"type": "STRING", "description": "Action within category (e.g. get_volume, set_volume, mute, get_brightness, set_brightness, screenshot, status, on, off, play-pause, get, set, display, sound, network, system)"},
+                "value": {"type": "STRING", "description": "Optional value (e.g. '60', device MAC, clipboard text)"}
+            },
+            "required": ["category", "action"]
+        }
+    },
+    {
+        "name": "system_query",
+        "description": "Runs safe read-only system queries: battery, disk, memory, updates (pacman -Qu), desktop.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "query_type": {"type": "STRING", "description": "battery | disk | memory | updates | desktop"}
+            },
+            "required": ["query_type"]
         }
     },
     {
@@ -642,6 +720,34 @@ class DexterLive:
             if name == "open_app":
                 r = await loop.run_in_executor(None, lambda: open_app(parameters=args, response=None, player=self.ui))
                 result = r or f"Opened {args.get('app_name')}."
+
+            elif name == "refresh_app_index":
+                count = await loop.run_in_executor(None, lambda: get_app_registry().refresh())
+                result = json.dumps({"ok": True, "indexed_apps": count})
+
+            elif name == "list_running_apps":
+                r = await loop.run_in_executor(None, list_running_apps)
+                result = json.dumps(r)
+
+            elif name == "focus_app":
+                r = await loop.run_in_executor(None, lambda: focus_app(args.get("app_name", "")))
+                result = json.dumps(r)
+
+            elif name == "close_app":
+                r = await loop.run_in_executor(None, lambda: close_app(args.get("app_name", ""), force=bool(args.get("force", False))))
+                result = json.dumps(r)
+
+            elif name == "system_power":
+                r = await loop.run_in_executor(None, lambda: system_power(args.get("action", ""), confirm=bool(args.get("confirm", False))))
+                result = json.dumps(r)
+
+            elif name == "system_control":
+                r = await loop.run_in_executor(None, lambda: system_control(args.get("category", ""), args.get("action", ""), value=args.get("value")))
+                result = json.dumps(r)
+
+            elif name == "system_query":
+                r = await loop.run_in_executor(None, lambda: system_query(args.get("query_type", "")))
+                result = json.dumps(r)
 
             elif name == "weather_report":
                 r = await loop.run_in_executor(None, lambda: weather_action(parameters=args, player=self.ui))

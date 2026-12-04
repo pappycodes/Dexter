@@ -202,11 +202,20 @@ def _find_desktop_file(app_name: str):
 
 def _launch_linux(app_name: str) -> bool:
     """Multi-stage Linux app launcher:
+    0. Dynamic .desktop AppRegistry (CachyOS / Hyprland)
     1. Direct binary via shutil.which
     2. gtk-launch with .desktop file discovery
     3. flatpak run for known flatpak IDs
     4. gio launch as last resort
     """
+    try:
+        from actions.app_registry import get_app_registry
+        res = get_app_registry().launch(app_name)
+        if res.get("ok"):
+            return True
+    except Exception:
+        pass
+
     name_lower = app_name.lower().strip()
 
     # ── Stage 1: Is it a flatpak app ID? (e.g. "com.spotify.Client")

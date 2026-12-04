@@ -78,3 +78,16 @@ Engineered by a developer building a real-world DEXTER-style assistant.
 | Platform | Link |
 |---|---|
 | Instagram | [@pappy_chronicles](https://www.instagram.com/pappy_chronicles) |
+
+---
+
+## Native CachyOS / Hyprland System Control
+
+Dexter includes native Linux/Wayland system control tailored for **CachyOS + Hyprland + Ryoku**:
+
+- **Dynamic App Indexer (`open_app`, `refresh_app_index`):** Scans `/usr/share/applications` and `~/.local/share/applications` `.desktop` entries, strips field codes, supports fuzzy/alias matching (`code`, `browser`, `terminal`, `settings`), and launches apps detached (`start_new_session=True`).
+- **Process & Window Management (`list_running_apps`, `focus_app`, `close_app`):** Lists, focuses, and gracefully closes (or force-kills) Hyprland windows via `hyprctl` and signals.
+- **Power & Session Controls (`system_power`):** Supports `shutdown`, `reboot`, `suspend`, `hibernate`, `lock`, and `logout` via `systemctl`/`loginctl`/`hyprctl`, with a confirmation gate for destructive actions.
+- **Hardware, Media & Settings (`system_control`):** Audio (`wpctl`), display brightness (`brightnessctl`), screenshots (`grim`), Wi-Fi (`nmcli`), Bluetooth (`bluetoothctl`), media (`playerctl`), clipboard (`wl-copy`/`wl-paste`), and Ryoku/desktop settings panels.
+- **Safe System Queries (`system_query`):** Structured JSON status for `battery`, `disk`, `memory`, `updates` (`pacman -Qu`), and `desktop`.
+
