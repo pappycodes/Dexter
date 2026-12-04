@@ -20,8 +20,8 @@ BASE_DIR     = _get_base_dir()
 API_KEY_PATH = BASE_DIR / "config" / "api_keys.json"
 
 NVIDIA_BASE_URL      = "https://integrate.api.nvidia.com/v1"
-DEFAULT_MODEL        = "meta/llama-3.3-70b-instruct"
-DEFAULT_VISION_MODEL = "meta/llama-3.2-11b-vision-instruct"
+DEFAULT_MODEL        = "nvidia/nemotron-3.5-lightning-30b-a3b"
+DEFAULT_VISION_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 DEFAULT_MAX_TOKENS   = 1024
 DEFAULT_TEMPERATURE  = 0.6
 

@@ -938,12 +938,46 @@ def computer_settings(
                 count = int(count_match.group(1))
         return read_emails(count)
 
-    if action == "volume_set":
+    if action in ("volume_set", "volume", "set_volume"):
         try:
             volume_set(int(value or 50))
             return f"Volume set to {value}%."
         except Exception as e:
             return f"Could not set volume: {e}"
+
+    if action in ("brightness", "set_brightness", "brightness_set"):
+        try:
+            lvl = max(1, min(100, int(str(value or 50).replace("%", "").strip())))
+            if _OS == "Linux":
+                subprocess.run(["brightnessctl", "set", f"{lvl}%"], check=True, capture_output=True)
+                return f"Brightness set to {lvl}%."
+            return "Brightness control is only wired for Linux."
+        except Exception as e:
+            return f"Could not set brightness: {e}"
+
+    if action in ("system_info", "get_temperature", "system_status", "cpu_temp"):
+        try:
+            import psutil
+            cpu = psutil.cpu_percent(interval=0.3)
+            mem = psutil.virtual_memory()
+            disk = psutil.disk_usage("/")
+            parts = [
+                f"CPU: {cpu}%",
+                f"RAM: {mem.percent}% ({mem.used // (1024**3)}/{mem.total // (1024**3)} GB)",
+                f"Disk: {disk.percent}% ({disk.free // (1024**3)} GB free)",
+            ]
+            batt = psutil.sensors_battery()
+            if batt:
+                parts.append(f"Battery: {batt.percent:.0f}% ({'plugged in' if batt.power_plugged else 'on battery'})")
+            if _OS == "Linux":
+                res = subprocess.run(["sensors"], capture_output=True, text=True, timeout=3)
+                if res.returncode == 0 and res.stdout:
+                    temps = [l.strip() for l in res.stdout.splitlines() if "°C" in l][:4]
+                    if temps:
+                        parts.append("Temps: " + "; ".join(temps))
+            return " | ".join(parts)
+        except Exception as e:
+            return f"Could not read system info: {e}"
 
     if action in ("type_text", "write_on_screen", "type", "write"):
         text = str(value or params.get("text", "")).strip()
