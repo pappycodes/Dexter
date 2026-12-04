@@ -1021,11 +1021,11 @@ class SetupOverlay(QWidget):
         layout.addWidget(self._key_input)
         layout.addSpacing(8)
 
-        layout.addWidget(_lbl("OPENROUTER API KEY", 8, color=C.TEXT_DIM,
+        layout.addWidget(_lbl("NVIDIA API KEY", 8, color=C.TEXT_DIM,
                        align=Qt.AlignmentFlag.AlignLeft))
         self._or_input = QLineEdit()
         self._or_input.setEchoMode(QLineEdit.EchoMode.Password)
-        self._or_input.setPlaceholderText("sk-or-…")
+        self._or_input.setPlaceholderText("nvapi-…")
         self._or_input.setFont(QFont("Source Code Pro", 10))
         self._or_input.setFixedHeight(32)
         self._or_input.setStyleSheet(f"""
@@ -1509,7 +1509,7 @@ class MainWindow(QMainWindow):
         try:
             d = json.loads(API_FILE.read_text(encoding="utf-8"))
             return (bool(d.get("gemini_api_key")) and
-                    bool(d.get("openrouter_api_key")) and
+                    bool(d.get("nvidia_api_key") or d.get("openrouter_api_key")) and
                     bool(d.get("os_system")))
         except Exception:
             return False
@@ -1532,7 +1532,7 @@ class MainWindow(QMainWindow):
         API_FILE.write_text(
             json.dumps({
                 "gemini_api_key":    key,
-                "openrouter_api_key": or_key,
+                "nvidia_api_key":    or_key,
                 "os_system":         os_name,
             }, indent=4),
             encoding="utf-8",

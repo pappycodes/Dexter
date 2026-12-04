@@ -635,7 +635,7 @@ def send_email(to_email: str, subject: str, body: str) -> str:
     if not sender_email or not sender_password:
         return (
             "Email credentials are not configured. Please add the following fields to your config "
-            "(/home/Twitch/Projects/Jarvis/config/api_keys.json):\n"
+            "(/home/Twitch/Projects/Dexter/config/api_keys.json):\n"
             '  "email_address": "your_email@gmail.com",\n'
             '  "email_password": "your_app_password",\n'
             '  "email_smtp_server": "smtp.gmail.com",\n'
@@ -678,7 +678,7 @@ def read_emails(count: int = 5) -> str:
     if not user_email or not password:
         return (
             "Email credentials are not configured. Please add the following fields to your config "
-            "(/home/Twitch/Projects/Jarvis/config/api_keys.json):\n"
+            "(/home/Twitch/Projects/Dexter/config/api_keys.json):\n"
             '  "email_address": "your_email@gmail.com",\n'
             '  "email_password": "your_app_password",\n'
             '  "email_imap_server": "imap.gmail.com"\n'

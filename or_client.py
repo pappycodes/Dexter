@@ -1,3 +1,4 @@
+import os
 import json
 import sys
 import base64
@@ -5,11 +6,10 @@ import logging
 from pathlib import Path
 from typing import Optional
 
-from google import genai
-from google.genai import types
+from openai import OpenAI
 
 logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("openrouter_client")
+logger = logging.getLogger("nvidia_client")
 
 def _get_base_dir() -> Path:
     if getattr(sys, "frozen", False):
@@ -19,47 +19,40 @@ def _get_base_dir() -> Path:
 BASE_DIR     = _get_base_dir()
 API_KEY_PATH = BASE_DIR / "config" / "api_keys.json"
 
+NVIDIA_BASE_URL      = "https://integrate.api.nvidia.com/v1"
+DEFAULT_MODEL        = "meta/llama-3.3-70b-instruct"
+DEFAULT_VISION_MODEL = "meta/llama-3.2-11b-vision-instruct"
+DEFAULT_MAX_TOKENS   = 1024
+DEFAULT_TEMPERATURE  = 0.6
+
 def _load_api_key() -> str:
+    env_key = os.environ.get("NVIDIA_API_KEY", "").strip()
     try:
         with open(API_KEY_PATH, "r", encoding="utf-8") as f:
             data = json.load(f)
-        key = data.get("gemini_api_key", "").strip()
+        key = (data.get("nvidia_api_key") or data.get("openrouter_api_key") or env_key).strip()
         if not key:
-            raise ValueError("gemini_api_key is empty in api_keys.json")
+            raise ValueError("nvidia_api_key is empty in api_keys.json")
         return key
     except FileNotFoundError:
+        if env_key:
+            return env_key
         raise RuntimeError(f"api_keys.json not found at: {API_KEY_PATH}")
     except Exception as e:
-        raise RuntimeError(f"Failed to load Gemini API key: {e}")
-
-DEFAULT_MODEL       = "gemini-2.5-flash"
-DEFAULT_MAX_TOKENS  = 1024
-DEFAULT_TEMPERATURE = 0.6
+        if env_key:
+            return env_key
+        raise RuntimeError(f"Failed to load NVIDIA API key: {e}")
 
 class OpenRouterClient:
     def __init__(self) -> None:
-        self.api_key = _load_api_key()
-        self.client  = genai.Client(api_key=self.api_key)
+        self._api_key: Optional[str] = None
+        self._client: Optional[OpenAI] = None
 
-    def _convert_messages(self, messages: list[dict]) -> tuple[Optional[str], list[types.Content]]:
-        system_instruction = None
-        contents = []
-        for msg in messages:
-            role = msg.get("role", "user")
-            content = msg.get("content", "")
-            
-            if role == "system":
-                if system_instruction:
-                    system_instruction += "\n" + content
-                else:
-                    system_instruction = content
-            else:
-                g_role = "model" if role == "assistant" else "user"
-                contents.append(
-                    types.Content(role=g_role, parts=[types.Part.from_text(text=str(content))])
-                )
-                
-        return system_instruction, contents
+    def _get_client(self) -> OpenAI:
+        if self._client is None:
+            self._api_key = _load_api_key()
+            self._client = OpenAI(base_url=NVIDIA_BASE_URL, api_key=self._api_key)
+        return self._client
 
     def chat(
         self,
@@ -72,21 +65,22 @@ class OpenRouterClient:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         temperature: float = DEFAULT_TEMPERATURE,
     ) -> str:
-        logger.info(f"[Gemini] Sending chat request (prompt length: {len(prompt)})")
+        target_model = model or DEFAULT_MODEL
+        logger.info(f"[NVIDIA] Sending chat request to {target_model} (prompt length: {len(prompt)})")
         try:
-            resp = self.client.models.generate_content(
-                model=DEFAULT_MODEL,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=system,
-                    temperature=temperature,
-                    max_output_tokens=max_tokens,
-                )
+            resp = self._get_client().chat.completions.create(
+                model=target_model,
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": prompt},
+                ],
+                temperature=temperature,
+                max_tokens=max_tokens,
             )
-            return resp.text.strip()
+            return (resp.choices[0].message.content or "").strip()
         except Exception as e:
-            logger.error(f"[Gemini] Chat failed: {e}")
-            raise RuntimeError(f"Gemini API error: {e}")
+            logger.error(f"[NVIDIA] Chat failed: {e}")
+            raise RuntimeError(f"NVIDIA API error: {e}")
 
     def chat_json(
         self,
@@ -98,22 +92,28 @@ class OpenRouterClient:
         model: Optional[str] = None,
         max_tokens: int = DEFAULT_MAX_TOKENS,
     ) -> dict:
-        logger.info(f"[Gemini] Sending JSON chat request")
+        target_model = model or DEFAULT_MODEL
+        logger.info(f"[NVIDIA] Sending JSON chat request to {target_model}")
         try:
-            resp = self.client.models.generate_content(
-                model=DEFAULT_MODEL,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=system,
-                    temperature=0.2,
-                    max_output_tokens=max_tokens,
-                    response_mime_type="application/json",
-                )
+            resp = self._get_client().chat.completions.create(
+                model=target_model,
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": prompt},
+                ],
+                temperature=0.2,
+                max_tokens=max_tokens,
             )
-            return json.loads(resp.text.strip())
+            raw = (resp.choices[0].message.content or "").strip()
+            if raw.startswith("```"):
+                raw = raw.split("\n", 1)[-1]
+                if raw.endswith("```"):
+                    raw = raw[:-3]
+                raw = raw.strip()
+            return json.loads(raw)
         except Exception as e:
-            logger.error(f"[Gemini] JSON Chat failed: {e}")
-            raise ValueError(f"Gemini JSON parse failed: {e}")
+            logger.error(f"[NVIDIA] JSON Chat failed: {e}")
+            raise ValueError(f"NVIDIA JSON parse failed: {e}")
 
     def vision(
         self,
@@ -124,25 +124,28 @@ class OpenRouterClient:
         model: Optional[str] = None,
         max_tokens: int = 1024,
     ) -> str:
-        logger.info(f"[Gemini] Sending vision request")
+        target_model = model or DEFAULT_VISION_MODEL
+        logger.info(f"[NVIDIA] Sending vision request to {target_model}")
         try:
-            img_bytes = base64.b64decode(image_b64)
-            resp = self.client.models.generate_content(
-                model=DEFAULT_MODEL,
-                contents=[
-                    types.Part.from_bytes(data=img_bytes, mime_type=mime),
-                    prompt
+            resp = self._get_client().chat.completions.create(
+                model=target_model,
+                messages=[
+                    {"role": "system", "content": system},
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": prompt},
+                            {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{image_b64}"}},
+                        ],
+                    },
                 ],
-                config=types.GenerateContentConfig(
-                    system_instruction=system,
-                    temperature=0.2,
-                    max_output_tokens=max_tokens,
-                )
+                temperature=0.2,
+                max_tokens=max_tokens,
             )
-            return resp.text.strip()
+            return (resp.choices[0].message.content or "").strip()
         except Exception as e:
-            logger.error(f"[Gemini] Vision failed: {e}")
-            raise RuntimeError(f"Gemini API error: {e}")
+            logger.error(f"[NVIDIA] Vision failed: {e}")
+            raise RuntimeError(f"NVIDIA API error: {e}")
 
     def vision_from_file(
         self,
@@ -174,30 +177,24 @@ class OpenRouterClient:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         temperature: float = DEFAULT_TEMPERATURE,
     ) -> str:
-        logger.info(f"[Gemini] Sending multi-turn request ({len(messages)} messages)")
+        target_model = model or DEFAULT_MODEL
+        logger.info(f"[NVIDIA] Sending multi-turn request to {target_model} ({len(messages)} messages)")
         try:
-            system_instruction, contents = self._convert_messages(messages)
-            config = types.GenerateContentConfig(
+            resp = self._get_client().chat.completions.create(
+                model=target_model,
+                messages=messages,
                 temperature=temperature,
-                max_output_tokens=max_tokens,
+                max_tokens=max_tokens,
             )
-            if system_instruction:
-                config.system_instruction = system_instruction
-                
-            resp = self.client.models.generate_content(
-                model=DEFAULT_MODEL,
-                contents=contents,
-                config=config,
-            )
-            return resp.text.strip()
+            return (resp.choices[0].message.content or "").strip()
         except Exception as e:
-            logger.error(f"[Gemini] Multi-turn failed: {e}")
-            raise RuntimeError(f"Gemini API error: {e}")
+            logger.error(f"[NVIDIA] Multi-turn failed: {e}")
+            raise RuntimeError(f"NVIDIA API error: {e}")
 
     def available_models(self) -> dict:
         return {
             "text_models":   [DEFAULT_MODEL],
-            "vision_models": [DEFAULT_MODEL],
+            "vision_models": [DEFAULT_VISION_MODEL],
             "rate_limited":  [],
             "total_text":    1,
             "total_vision":  1,

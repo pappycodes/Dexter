@@ -41,8 +41,8 @@ It's not just an assistant — it's an extension of your digital life.
 ## ⚡ Quick Start
 
 ```bash
-git clone https://github.com/Rodgers-Abraham/Jarvis.git
-cd Jarvis
+git clone https://github.com/Rodgers-Abraham/Dexter.git
+cd Dexter
 pip install -r requirements.txt
 playwright install
 python main.py
