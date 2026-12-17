@@ -1,0 +1,19 @@
+name: Security Suite
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"
+
+jobs:
+  security:
+    uses: pappycodes/workflows/.github/workflows/full-security.yml@main
+    with:
+      codeql_languages: "[]"
+      target_url: ""
+      sonar_project_key: ""
+      sonar_organization: ""
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
